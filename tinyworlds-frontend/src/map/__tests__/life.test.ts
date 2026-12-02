@@ -100,12 +100,12 @@ describe("lifeScaleOk", () => {
   it("hides ground traffic until the view is zoomed in", () => {
     expect(lifeScaleOk("ferry", 0.1)).toBe(true);
     expect(lifeScaleOk("flight", 0.15)).toBe(false);
-    expect(lifeScaleOk("car", 0.79)).toBe(false);
-    expect(lifeScaleOk("car", 0.8)).toBe(true);
-    expect(lifeScaleOk("bus", 0.8)).toBe(true);
-    expect(lifeScaleOk("bike", 1.0)).toBe(false);
-    expect(lifeScaleOk("bike", 1.15)).toBe(true);
-    expect(lifeScaleOk("bird", 0.55)).toBe(true);
+    expect(lifeScaleOk("car", 0.59)).toBe(false);
+    expect(lifeScaleOk("car", 0.6)).toBe(true);
+    expect(lifeScaleOk("bus", 0.6)).toBe(true);
+    expect(lifeScaleOk("bike", 0.89)).toBe(false);
+    expect(lifeScaleOk("bike", 0.9)).toBe(true);
+    expect(lifeScaleOk("bird", 0.5)).toBe(true);
   });
 });
 

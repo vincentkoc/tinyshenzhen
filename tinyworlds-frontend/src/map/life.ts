@@ -52,18 +52,18 @@ export interface LifeFile {
 export const LIFE_MIN_SCALE = {
   ferry: 0.1,
   flight: 0.2,
-  bird: 0.55,
-  car: 0.8,
-  bus: 0.8,
-  bike: 1.15,
+  bird: 0.5,
+  car: 0.6,
+  bus: 0.6,
+  bike: 0.9,
 } as const;
 
 /** Hard cap on how many of each kind may be drawn in one frame. */
 export const LIFE_VIEW_CAPS = {
-  car: 40,
-  bus: 8,
-  bike: 20,
-  bird: 8,
+  car: 52,
+  bus: 12,
+  bike: 28,
+  bird: 10,
 } as const;
 
 /** Caps when Save-Data is on or the link is slow. */
@@ -88,9 +88,9 @@ export function lifeViewCap(kind: LifeCapKind, thin: boolean): number {
 /** How many movers to place on a traffic route, from its length in ground px. */
 export function trafficCount(kind: TrafficKind, length: number): number {
   if (!(length > 0)) return 0;
-  if (kind === "bus") return length >= 1800 ? 1 : 0;
-  if (kind === "bike") return Math.min(2, Math.max(1, Math.floor(length / 2800)));
-  return Math.min(3, Math.max(1, Math.floor(length / 3200)));
+  if (kind === "bus") return length >= 1800 ? (length >= 5000 ? 2 : 1) : 0;
+  if (kind === "bike") return Math.min(3, Math.max(1, Math.floor(length / 2600)));
+  return Math.min(4, Math.max(1, Math.floor(length / 2800)));
 }
 
 /** Ground metres per second, and seconds out of sight between runs. */
