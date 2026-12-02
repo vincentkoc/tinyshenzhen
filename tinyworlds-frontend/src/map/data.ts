@@ -10,7 +10,7 @@ import {
 import { activeStrings } from "@/i18n";
 import { DEFAULT_LOCALE, type Locale } from "@/i18n/locale";
 import { WORLD } from "@/worlds";
-import type { Flight, LifeFile } from "./life";
+import type { BirdPath, Flight, LifeFile, TrafficKind, TrafficRoute } from "./life";
 import { parseSights, parseSightTexts, type Sight, type SightTexts } from "./sights";
 import { parseQuiz, type QuizQuestion } from "./quiz";
 
@@ -93,18 +93,98 @@ export function parseFlights(value: unknown): Flight[] {
   return flights;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function finiteNumbers(value: unknown, min: number, stride: number): number[] | null {
+  if (!Array.isArray(value) || value.length < min || value.length % stride !== 0) return null;
+  const path: number[] = [];
+  for (const n of value) {
+    if (typeof n !== "number" || !Number.isFinite(n)) return null;
+    path.push(n);
+  }
+  return path;
+}
+
+const TRAFFIC_KINDS: ReadonlySet<string> = new Set(["car", "bus", "bike"]);
+
+function isTrafficKind(value: unknown): value is TrafficKind {
+  return typeof value === "string" && TRAFFIC_KINDS.has(value);
+}
+
+/** Keeps traffic routes that have a kind and a path of lon/lat pairs. */
+export function parseTraffic(value: unknown): TrafficRoute[] {
+  if (!Array.isArray(value)) return [];
+  const routes: TrafficRoute[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isTrafficKind(item.kind)) continue;
+    const path = finiteNumbers(item.path, 4, 2);
+    if (!path) continue;
+    const route: TrafficRoute = { kind: item.kind, path };
+    if (typeof item.speed === "number" && Number.isFinite(item.speed) && item.speed > 0) {
+      route.speed = item.speed;
+    }
+    routes.push(route);
+  }
+  return routes;
+}
+
+/** Keeps bird paths that are [lon, lat, alt, ...] triples. */
+export function parseBirds(value: unknown): BirdPath[] {
+  if (!Array.isArray(value)) return [];
+  const birds: BirdPath[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const path = finiteNumbers(item.path, 6, 3);
+    if (!path) continue;
+    const bird: BirdPath = { path, loop: item.loop === true };
+    if (typeof item.speed === "number" && Number.isFinite(item.speed) && item.speed > 0) {
+      bird.speed = item.speed;
+    }
+    if (typeof item.pause === "number" && item.pause >= 0) bird.pause = item.pause;
+    birds.push(bird);
+  }
+  return birds;
+}
+
+function parseFerries(value: unknown): LifeFile["ferries"] {
+  if (!Array.isArray(value)) return [];
+  const ferries: LifeFile["ferries"] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const path = finiteNumbers(item.path, 4, 2);
+    if (!path) continue;
+    const name = item.name;
+    ferries.push({ name: typeof name === "string" ? name : "", path });
+  }
+  return ferries;
+}
+
+/** Turns a life.json body into a LifeFile; missing traffic or birds is fine. */
+export function parseLife(value: unknown): LifeFile {
+  const file = isRecord(value) ? value : {};
+  return {
+    ferries: parseFerries(file.ferries),
+    flights: parseFlights(file.flights),
+    traffic: parseTraffic(file.traffic),
+    birds: parseBirds(file.birds),
+  };
+}
+
 /** Routes for the life layer. Optional: an older data set simply has no ferries or flights. */
 export async function loadLife(build: string, signal?: AbortSignal): Promise<LifeFile> {
-  const file = (await getJson(dataUrl("life.json", build), { signal })) as Partial<LifeFile>;
-  return {
-    ferries: Array.isArray(file?.ferries) ? file.ferries.filter((f) => Array.isArray(f?.path)) : [],
-    flights: parseFlights(file?.flights),
-  };
+  return parseLife(await getJson(dataUrl("life.json", build), { signal }));
 }
 
 /** True when the world has something for the "Life on the map" setting to show. */
 export function hasMapLife(life: LifeFile): boolean {
-  return life.ferries.length > 0 || (life.flights?.length ?? 0) > 0;
+  return (
+    life.ferries.length > 0 ||
+    (life.flights?.length ?? 0) > 0 ||
+    (life.traffic?.length ?? 0) > 0 ||
+    (life.birds?.length ?? 0) > 0
+  );
 }
 
 /** A data file that may not exist: null for a 404, the parsed JSON otherwise. */

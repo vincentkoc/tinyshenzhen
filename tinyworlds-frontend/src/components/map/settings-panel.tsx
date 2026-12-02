@@ -47,7 +47,7 @@ interface SettingsPanelProps {
   onChange: (patch: Partial<Prefs>) => void;
   /** the world has outlines to draw (hoods.json is not empty) */
   hoodLines: boolean;
-  /** the world has ferries or flights to draw (life.json is not empty) */
+  /** the world has movers to draw (life.json is not empty) */
   hasLife: boolean;
 }
 

@@ -4,7 +4,10 @@ import {
   hasMapLife,
   loadSights,
   loadSightTexts,
+  parseBirds,
   parseFlights,
+  parseLife,
+  parseTraffic,
   resolveDataBase,
 } from "../data";
 import { parseManifest } from "../manifest";
@@ -184,14 +187,17 @@ describe("parseManifest", () => {
 });
 
 describe("hasMapLife", () => {
-  it("is false when the file has no ferries and no flights", () => {
+  it("is false when the file has no ferries, flights, traffic or birds", () => {
     expect(hasMapLife({ ferries: [], flights: [] })).toBe(false);
     expect(hasMapLife({ ferries: [] })).toBe(false);
   });
 
   it("is true when there is at least one ferry or one flight", () => {
     expect(
-      hasMapLife({ ferries: [{ name: "Shekou ferry", path: [113.913, 22.478] }], flights: [] }),
+      hasMapLife({
+        ferries: [{ name: "Shekou ferry", path: [113.913, 22.478, 113.925, 22.478] }],
+        flights: [],
+      }),
     ).toBe(true);
     expect(
       hasMapLife({
@@ -201,5 +207,53 @@ describe("hasMapLife", () => {
         ],
       }),
     ).toBe(true);
+  });
+
+  it("is true when there is traffic or a bird path and nothing else", () => {
+    expect(
+      hasMapLife({
+        ferries: [],
+        traffic: [{ kind: "car", path: [114.06, 22.54, 114.07, 22.54] }],
+      }),
+    ).toBe(true);
+    expect(
+      hasMapLife({
+        ferries: [],
+        birds: [{ path: [114.06, 22.54, 40, 114.07, 22.55, 50], loop: true }],
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("parseLife", () => {
+  it("keeps a traffic route and a bird path, and drops broken ones", () => {
+    const life = parseLife({
+      ferries: [{ name: "Shekou ferry", path: [113.913, 22.478, 113.925, 22.478] }],
+      traffic: [
+        { kind: "car", path: [114.06, 22.54, 114.07, 22.54], speed: 14 },
+        { kind: "train", path: [114.06, 22.54, 114.07, 22.54] },
+        { kind: "bus", path: [114.06] },
+        { kind: "bike", path: [114.0, 22.5, 114.01, 22.51] },
+      ],
+      birds: [
+        { path: [114.06, 22.54, 40, 114.07, 22.55, 50], loop: true, speed: 12 },
+        { path: [114.06, 22.54] },
+      ],
+    });
+    expect(life.ferries).toHaveLength(1);
+    expect(parseTraffic(life.traffic)).toEqual(life.traffic);
+    expect(life.traffic).toEqual([
+      { kind: "car", path: [114.06, 22.54, 114.07, 22.54], speed: 14 },
+      { kind: "bike", path: [114.0, 22.5, 114.01, 22.51] },
+    ]);
+    expect(parseBirds(life.birds)).toEqual(life.birds);
+    expect(life.birds).toEqual([
+      { path: [114.06, 22.54, 40, 114.07, 22.55, 50], loop: true, speed: 12 },
+    ]);
+  });
+
+  it("returns empty lists when the body is not a life file", () => {
+    expect(parseLife(null)).toEqual({ ferries: [], flights: [], traffic: [], birds: [] });
+    expect(parseLife({})).toEqual({ ferries: [], flights: [], traffic: [], birds: [] });
   });
 });

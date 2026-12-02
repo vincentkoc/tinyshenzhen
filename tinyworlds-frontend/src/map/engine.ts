@@ -30,6 +30,7 @@ import {
   emptyEstimate,
   initialPolicy,
   policyFor,
+  SLOW_POLICY,
   type LoadPolicy,
   type NetworkEstimate,
 } from "./network";
@@ -580,6 +581,13 @@ export class MapEngine {
     if (this.life === on) return;
     this.life = on;
     this.invalidate();
+  }
+
+  /**
+   * Save-Data or a slow link: the life layer should draw fewer ground movers.
+   */
+  get thinLife(): boolean {
+    return !!this.policy.saveData || this.policy.maxLoads <= SLOW_POLICY.maxLoads;
   }
 
   /** Swap the tile pyramid (procedural vs restyle) and redraw from a cold cache. */

@@ -2,11 +2,12 @@ import type { MapEngine, ViewState } from "./engine";
 
 /**
  * "Life on the map": things that move over the still tiles. Ferries work the routes in
- * life.json across the water, and its flights (tour helicopters, a plane on approach) pass
- * overhead with their shadows on the ground.
+ * life.json across the water, flights (tour helicopters, a plane on approach) pass overhead
+ * with their shadows on the ground, and when the view is zoomed in, light road traffic and
+ * a few birds share the same layer.
  *
- * Only things that are never hidden behind a building are animated: the viewer has the picture
- * of the city, not its depth, so a taxi would drive across the face of a tower.
+ * The tiles are a picture, not a depth buffer, so a car can pass across the face of a tower
+ * where a road runs behind it. Traffic is kept light and is only drawn when zoomed in.
  */
 export interface Flight {
   kind: "helicopter" | "plane";
@@ -20,9 +21,76 @@ export interface Flight {
   pause?: number;
 }
 
+export type TrafficKind = "car" | "bus" | "bike";
+
+export interface TrafficRoute {
+  kind: TrafficKind;
+  /** flat [lon, lat, lon, lat, ...] */
+  path: number[];
+  /** ground metres per second */
+  speed?: number;
+}
+
+export interface BirdPath {
+  /** flat [lon, lat, altMetres, ...] */
+  path: number[];
+  loop?: boolean;
+  /** ground metres per second */
+  speed?: number;
+  /** seconds between runs when `loop` is false */
+  pause?: number;
+}
+
 export interface LifeFile {
   ferries: { name: string; path: number[] }[];
   flights?: Flight[];
+  traffic?: TrafficRoute[];
+  birds?: BirdPath[];
+}
+
+/** Minimum view.scale at which each kind of mover is drawn. */
+export const LIFE_MIN_SCALE = {
+  ferry: 0.1,
+  flight: 0.2,
+  bird: 0.55,
+  car: 0.8,
+  bus: 0.8,
+  bike: 1.15,
+} as const;
+
+/** Hard cap on how many of each kind may be drawn in one frame. */
+export const LIFE_VIEW_CAPS = {
+  car: 40,
+  bus: 8,
+  bike: 20,
+  bird: 8,
+} as const;
+
+/** Caps when Save-Data is on or the link is slow. */
+export const LIFE_VIEW_CAPS_THIN = {
+  car: 16,
+  bus: 3,
+  bike: 0,
+  bird: 0,
+} as const;
+
+export type LifeScaleKind = keyof typeof LIFE_MIN_SCALE;
+export type LifeCapKind = keyof typeof LIFE_VIEW_CAPS;
+
+export function lifeScaleOk(kind: LifeScaleKind, scale: number): boolean {
+  return scale >= LIFE_MIN_SCALE[kind];
+}
+
+export function lifeViewCap(kind: LifeCapKind, thin: boolean): number {
+  return (thin ? LIFE_VIEW_CAPS_THIN : LIFE_VIEW_CAPS)[kind];
+}
+
+/** How many movers to place on a traffic route, from its length in ground px. */
+export function trafficCount(kind: TrafficKind, length: number): number {
+  if (!(length > 0)) return 0;
+  if (kind === "bus") return length >= 1800 ? 1 : 0;
+  if (kind === "bike") return Math.min(2, Math.max(1, Math.floor(length / 2800)));
+  return Math.min(3, Math.max(1, Math.floor(length / 3200)));
 }
 
 /** Ground metres per second, and seconds out of sight between runs. */
@@ -250,6 +318,82 @@ function planeSprites(): { body: HTMLCanvasElement[]; shadow: HTMLCanvasElement[
   return { body, shadow };
 }
 
+type Paint = { body: string; cabin: string; trim: string };
+
+const CAR_PAINT: Paint[] = [
+  { body: "#c9ced4", cabin: "#2a3344", trim: "#d8dde3" }, // silver
+  { body: "#2b2e33", cabin: "#1a1d22", trim: "#3a3e45" }, // black
+  { body: "#f3f4f6", cabin: "#2c3546", trim: "#ffffff" }, // white
+  { body: "#c4453a", cabin: "#2a2830", trim: "#d56a5c" }, // red
+  { body: "#3b5fa0", cabin: "#1e2430", trim: "#5476b5" }, // blue
+  { body: "#f0c419", cabin: "#1f1f1f", trim: "#f6d85a" }, // taxi
+];
+
+function vehicleSprites(
+  length: number,
+  beam: number,
+  tall: number,
+  paint: Paint,
+): HTMLCanvasElement[] {
+  return headingSprites(length + tall + 6, (plot) => {
+    const body: Shape = (along, across) =>
+      Math.abs(along) < length / 2 &&
+      Math.abs(across) <
+        (beam / 2) * Math.min(1, (length / 2 - Math.abs(along)) / (length * 0.12) + 0.75);
+    plot(
+      0,
+      SHADOW,
+      (along, across) => Math.abs(along) < length / 2 + 0.8 && Math.abs(across) < beam / 2 + 0.8,
+    );
+    for (let lift = 1; lift < tall; lift++) plot(lift, paint.body, body);
+    plot(
+      tall,
+      paint.trim,
+      (along, across) => Math.abs(along) < length / 2 - 0.4 && Math.abs(across) < beam / 2 - 0.4,
+    );
+    plot(
+      tall + 1,
+      paint.cabin,
+      (along, across) =>
+        along > -length * 0.08 && along < length * 0.28 && Math.abs(across) < beam * 0.32,
+    );
+  });
+}
+
+function bikeSprites(): HTMLCanvasElement[] {
+  return headingSprites(12, (plot) => {
+    const frame: Shape = (along, across) => Math.abs(along) < 3.2 && Math.abs(across) < 1.1;
+    plot(0, SHADOW, (along, across) => Math.abs(along) < 3.6 && Math.abs(across) < 1.6);
+    plot(
+      1,
+      "#2b2f36",
+      (along, across) => Math.abs(Math.abs(along) - 2.2) < 0.7 && Math.abs(across) < 1.0,
+    );
+    plot(2, "#d4a017", frame);
+    plot(4, "#3a4658", (along, across) => Math.abs(along) < 1.2 && Math.abs(across) < 0.9);
+  });
+}
+
+function birdSprites(): { body: HTMLCanvasElement[][]; shadow: HTMLCanvasElement[] } {
+  const wing: Shape = (along, across) =>
+    Math.abs(across) < 5.5 && Math.abs(along) < 1.2 + (1 - Math.abs(across) / 5.5) * 0.6;
+  const body: Shape = (along, across) => Math.abs(along) < 2.4 && Math.abs(across) < 0.8;
+  const frames = [0, 1].map((frame) =>
+    headingSprites(16, (plot) => {
+      const spread = frame === 0 ? 1 : 0.55;
+      const lifted: Shape = (along, across) => wing(along, across / spread);
+      plot(0, "#3a3a3a", body);
+      plot(1, "#5a5854", body);
+      plot(frame === 0 ? 1 : 3, "#4a4844", lifted);
+      plot(2, "#2e2c2a", (along, across) => along > 1.4 && along < 2.6 && Math.abs(across) < 0.4);
+    }),
+  );
+  const shadow = headingSprites(16, (plot) => {
+    plot(0, SHADOW, (along, across) => body(along, across) || wing(along, across));
+  });
+  return { body: frames, shadow };
+}
+
 const FERRY: Livery = { deck: "#f1efe6", hull: "#2f4f7c", cabin: "#c9d3da" };
 const STATEN_ISLAND: Livery = { deck: "#f3e7d0", hull: "#e8822e", cabin: "#f6f2e6" };
 const WATER_TAXI: Livery = { deck: "#f7d038", hull: "#2b2f36", cabin: "#fff3b0" };
@@ -318,14 +462,112 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
   });
   const plane = flights.some((f) => f.kind === "plane") ? planeSprites() : null;
 
+  interface RoadMover {
+    kind: TrafficKind;
+    track: Track;
+    sprites: HTMLCanvasElement[];
+    speed: number;
+    phase: number;
+  }
+
+  const defaultSpeed: Record<TrafficKind, number> = { car: 13, bus: 10, bike: 5 };
+  const carSets = CAR_PAINT.map((paint) => vehicleSprites(12, 5.2, 3, paint));
+  const busSets = [
+    vehicleSprites(22, 6.2, 4, { body: "#2f8f8a", cabin: "#e8f2f2", trim: "#3aa8a2" }),
+    vehicleSprites(22, 6.2, 4, { body: "#d6b23a", cabin: "#2a2a2a", trim: "#e8c85c" }),
+  ];
+  const bikeSet = bikeSprites();
+  const traffic: RoadMover[] = [];
+  (file.traffic ?? []).forEach((route, ri) => {
+    const track = makeTrack(engine, route.path);
+    if (!track) return;
+    const n = trafficCount(route.kind, track.length);
+    const base = (route.speed ?? defaultSpeed[route.kind]) * pxPerMetre;
+    for (let i = 0; i < n; i++) {
+      const sprites =
+        route.kind === "bus"
+          ? busSets[(ri + i) % busSets.length]
+          : route.kind === "bike"
+            ? bikeSet
+            : carSets[(ri * 3 + i) % carSets.length];
+      traffic.push({
+        kind: route.kind,
+        track,
+        sprites,
+        speed: base * (0.88 + ((ri * 5 + i * 7) % 9) * 0.025),
+        phase: (ri * 0.618 + i * 0.37) % 1,
+      });
+    }
+  });
+
+  interface BirdMover {
+    track: Track;
+    loop: boolean;
+    speed: number;
+    pause: number;
+    phase: number;
+    top: number;
+  }
+  const birdArt = (file.birds?.length ?? 0) > 0 ? birdSprites() : null;
+  const birds: BirdMover[] = [];
+  (file.birds ?? []).forEach((bird, i) => {
+    const track = makeTrack(engine, bird.path, bird.loop === true, 3);
+    if (!track) return;
+    birds.push({
+      track,
+      loop: bird.loop === true,
+      speed: (bird.speed ?? 11) * pxPerMetre,
+      pause: bird.pause ?? 8,
+      phase: (i * 0.41) % 1,
+      top: Math.max(...(track.alt ?? [0])) * risePerMetre,
+    });
+  });
+
   const pose: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
 
   const draw = (ctx: CanvasRenderingContext2D, view: Readonly<ViewState>, timeMs: number): void => {
     const t = timeMs / 1000;
     const margin = 64;
+    const thin = engine.thinLife;
+    const drawn: Record<LifeCapKind, number> = { car: 0, bus: 0, bike: 0, bird: 0 };
+
+    // ---- road traffic: out and back along the route
+    for (const mover of traffic) {
+      if (!lifeScaleOk(mover.kind, view.scale)) continue;
+      const cap = lifeViewCap(mover.kind, thin);
+      if (cap <= 0 || drawn[mover.kind] >= cap) continue;
+      const { track } = mover;
+      if (
+        track.maxX < view.left - 32 ||
+        track.minX > view.right + 32 ||
+        track.maxY < view.top - 32 ||
+        track.minY > view.bottom + 32
+      )
+        continue;
+      const cycle = track.length * 2;
+      const dist = (((t * mover.speed + mover.phase * cycle) % cycle) + cycle) % cycle;
+      const back = dist >= track.length;
+      const d = back ? cycle - dist : dist;
+      poseAt(track, d, pose);
+      if (
+        pose.x < view.left - 16 ||
+        pose.x > view.right + 16 ||
+        pose.y < view.top - 16 ||
+        pose.y > view.bottom + 16
+      )
+        continue;
+      const sign = back ? -1 : 1;
+      const sprite = mover.sprites[headingOf(pose.dx * sign, pose.dy * sign)];
+      drawn[mover.kind]++;
+      ctx.drawImage(
+        sprite,
+        Math.round(pose.x - sprite.width / 2),
+        Math.round(pose.y - sprite.height / 2),
+      );
+    }
 
     // ---- ferries: out, a pause at the slip, back
-    if (view.scale >= 0.1) {
+    if (lifeScaleOk("ferry", view.scale)) {
       for (const ferry of ferries) {
         const { track } = ferry;
         if (
@@ -367,8 +609,46 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
       }
     }
 
+    // ---- birds: a short arc and a shadow on the ground
+    if (birdArt && lifeScaleOk("bird", view.scale)) {
+      const cap = lifeViewCap("bird", thin);
+      for (const bird of birds) {
+        if (cap <= 0 || drawn.bird >= cap) break;
+        const { track } = bird;
+        if (
+          track.maxX < view.left - bird.top / 1.05 - 24 ||
+          track.minX > view.right + 24 ||
+          track.maxY < view.top - 24 ||
+          track.minY - bird.top > view.bottom + 24
+        )
+          continue;
+        const d = flightDistance(track.length, bird.speed, bird.loop, bird.pause, bird.phase, t);
+        if (d < 0) continue;
+        poseAt(track, d, pose);
+        const rise = (pose.alt ?? 0) * risePerMetre;
+        const reach = rise / 1.05;
+        if (
+          pose.x < view.left - reach - 16 ||
+          pose.x > view.right + 16 ||
+          pose.y < view.top - 16 ||
+          pose.y - rise > view.bottom + 16
+        )
+          continue;
+        const heading = headingOf(pose.dx, pose.dy);
+        const frame = Math.floor(t * 8) % 2;
+        const sprite = birdArt.body[frame][heading];
+        const half = sprite.width / 2;
+        const sx = Math.round(pose.x + reach);
+        const y = Math.round(pose.y);
+        const top = Math.round(pose.y - rise);
+        drawn.bird++;
+        ctx.drawImage(birdArt.shadow[heading], Math.round(sx - half), Math.round(y - half));
+        ctx.drawImage(sprite, Math.round(pose.x - half), Math.round(top - half));
+      }
+    }
+
     // ---- flights: a shadow on the ground, the machine above it
-    if (view.scale >= 0.2) {
+    if (lifeScaleOk("flight", view.scale)) {
       for (const flight of flights) {
         const { track } = flight;
         if (

@@ -82,7 +82,7 @@ export function MapApp() {
   const [placesFailed, setPlacesFailed] = useState(false);
   // whether this world has outlines to draw: known once hoods.json is in, and some have none
   const [hasHoods, setHasHoods] = useState(false);
-  // whether this world has boats or flights: known once life.json is in, and some have none
+  // whether this world has boats, flights or traffic: known once life.json is in, and some have none
   const [hasLife, setHasLife] = useState(false);
   // the buildings that light up, the one lit now, and what Wikipedia says in the loaded language
   const [sights, setSights] = useState<Sight[]>([]);

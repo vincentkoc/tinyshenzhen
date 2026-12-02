@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { flightDistance, headingOf, HEADINGS, poseAt, type Pose, type Track } from "../life";
+import {
+  flightDistance,
+  headingOf,
+  HEADINGS,
+  lifeScaleOk,
+  lifeViewCap,
+  poseAt,
+  trafficCount,
+  type Pose,
+  type Track,
+} from "../life";
 
 // an L-shaped route: 100 px right, then 50 px down the screen (which is 100 px of ground)
 const track: Track = {
@@ -83,5 +93,38 @@ describe("headingOf", () => {
   it("reads a 2:1 street diagonal as 45° on the ground", () => {
     expect(headingOf(2, 1)).toBe(HEADINGS / 8);
     expect(headingOf(2, -1)).toBe((HEADINGS * 7) / 8);
+  });
+});
+
+describe("lifeScaleOk", () => {
+  it("hides ground traffic until the view is zoomed in", () => {
+    expect(lifeScaleOk("ferry", 0.1)).toBe(true);
+    expect(lifeScaleOk("flight", 0.15)).toBe(false);
+    expect(lifeScaleOk("car", 0.79)).toBe(false);
+    expect(lifeScaleOk("car", 0.8)).toBe(true);
+    expect(lifeScaleOk("bus", 0.8)).toBe(true);
+    expect(lifeScaleOk("bike", 1.0)).toBe(false);
+    expect(lifeScaleOk("bike", 1.15)).toBe(true);
+    expect(lifeScaleOk("bird", 0.55)).toBe(true);
+  });
+});
+
+describe("lifeViewCap", () => {
+  it("thins or hides movers on a slow link", () => {
+    expect(lifeViewCap("car", false)).toBeGreaterThan(lifeViewCap("car", true));
+    expect(lifeViewCap("bike", true)).toBe(0);
+    expect(lifeViewCap("bird", true)).toBe(0);
+    expect(lifeViewCap("bus", true)).toBeGreaterThan(0);
+  });
+});
+
+describe("trafficCount", () => {
+  it("places a few movers on a long road and none on an empty path", () => {
+    expect(trafficCount("car", 0)).toBe(0);
+    expect(trafficCount("car", 1000)).toBe(1);
+    expect(trafficCount("car", 7000)).toBe(2);
+    expect(trafficCount("bus", 1000)).toBe(0);
+    expect(trafficCount("bus", 2000)).toBe(1);
+    expect(trafficCount("bike", 6000)).toBe(2);
   });
 });
