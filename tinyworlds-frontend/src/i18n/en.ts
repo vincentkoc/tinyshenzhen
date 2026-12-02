@@ -260,6 +260,14 @@ export const en: Strings = {
     linksNote:
       "Benefactors add their own links on Your cities. They are dofollow links: search engines follow them.",
   },
+  tilePack: {
+    working: "Preloading tiles",
+    ready: "Tiles ready",
+    partial: "Some tiles are missing",
+    limited: "Tile storage is full",
+    paused: "Data Saver is on",
+    start: "Preload tiles",
+  },
   loadError: {
     title: "The map didn’t load",
     body: "The city’s tiles couldn’t be reached. Check the connection and try again.",

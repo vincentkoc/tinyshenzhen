@@ -71,6 +71,20 @@ NEXT_PUBLIC_WORLD=tinysz npm run dev
 > Without `NEXT_PUBLIC_WORLD`, the viewer opens `tinysz-core`. Build it with the restyle
 > pipeline below, or procedurally with `npm run all -- --city tinysz-core`.
 
+### Optional: preload a whole map
+
+For a small world you want visitors to explore without waiting for more tiles, set
+`NEXT_PUBLIC_PRELOAD_TILES=1` when running `npm run dev` or `npm run build`. Leave it unset for
+normal viewport loading. When enabled, the viewer downloads every tile listed in the manifest,
+including both layers when a restyle exists. This can use considerable bandwidth on a large map.
+With browser Data Saver on, nothing beyond normal map loading starts until the visitor chooses
+**Preload tiles**. A counter shows progress; **Try again** requests only missing tiles.
+
+Versioned tiles are stored in browser Cache Storage (HTTPS or localhost). When storage is
+unavailable or full, at most 32 MiB of compressed tiles are kept in the tab; the map continues
+loading other tiles on demand. An unversioned manifest only uses the tab cache. This preloads
+tiles, not the site or its indexes: it is not an offline page download.
+
 ## Pipeline
 
 The live map comes from four scripts in [`lora/`](lora/). Only the restyle step calls an image

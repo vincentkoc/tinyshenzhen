@@ -49,7 +49,7 @@ describe("Pyramid", () => {
     expect(pyramid.has(0, -1, 0)).toBe(false);
     expect(pyramid.has(7, 0, 0)).toBe(false);
     expect(pyramid.maxZ).toBe(2);
-    expect(pyramid.all(0)).toHaveLength(31);
+    expect([...pyramid.all(0)]).toHaveLength(31);
   });
 
   it("places tiles from the shared origin, doubling per level", () => {

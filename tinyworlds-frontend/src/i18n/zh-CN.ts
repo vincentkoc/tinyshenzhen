@@ -254,6 +254,14 @@ export const zhCN: Strings = {
     failed: "无法加载名人堂。",
     linksNote: "捐助者在“你的城市”页面添加自己的链接。这些是 dofollow 链接：搜索引擎会跟踪它们。",
   },
+  tilePack: {
+    working: "正在预加载地图瓦片",
+    ready: "地图瓦片已就绪",
+    partial: "部分瓦片未加载",
+    limited: "瓦片存储空间已满",
+    paused: "已开启流量节省模式",
+    start: "预加载瓦片",
+  },
   loadError: {
     title: "地图没有加载出来",
     body: "无法获取这座城市的地图瓦片。请检查网络连接后重试。",

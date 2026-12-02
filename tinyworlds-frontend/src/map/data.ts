@@ -40,6 +40,18 @@ export function dataUrl(path: string, build?: string, dataBase = DATA_BASE): str
   return build ? `${url}?v=${encodeURIComponent(build)}` : url;
 }
 
+/** The renderer and the optional full-map preload must use the same versioned tile URL. */
+export function tileUrl(
+  dir: string,
+  z: number,
+  tx: number,
+  ty: number,
+  build: string,
+  dataBase?: string,
+): string {
+  return dataUrl(`${dir}/${z}/${tx}_${ty}.webp`, build, dataBase);
+}
+
 async function getJson(url: string, init?: RequestInit): Promise<unknown> {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(activeStrings().errors.answered(url, res.status));
