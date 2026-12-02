@@ -99,6 +99,7 @@ export interface EngineEvents {
 }
 
 export interface EngineOptions {
+  fetchTile?: (url: string, init: RequestInit) => Promise<Response>;
   canvas: HTMLCanvasElement;
   marks: HTMLCanvasElement;
   manifest: Manifest;
@@ -172,6 +173,7 @@ export class MapEngine {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly mctx: CanvasRenderingContext2D;
   private readonly pyramid: Pyramid;
+  private readonly fetchTile: NonNullable<EngineOptions["fetchTile"]>;
   private tileUrl: EngineOptions["tileUrl"];
   private readonly fileUrl: EngineOptions["fileUrl"];
   private readonly minZoom: number | undefined;
@@ -290,6 +292,7 @@ export class MapEngine {
     this.marks = options.marks;
     this.manifest = options.manifest;
     this.tileUrl = options.tileUrl;
+    this.fetchTile = options.fetchTile ?? ((url, init) => fetch(url, init));
     this.fileUrl = options.fileUrl;
     this.minZoom = options.minZoom;
     this.reducedMotion = options.reducedMotion ?? false;
@@ -1133,7 +1136,7 @@ export class MapEngine {
     this.inflight++;
 
     const started = performance.now();
-    fetch(this.tileUrl(z, tx, ty), {
+    this.fetchTile(this.tileUrl(z, tx, ty), {
       signal: abort.signal,
       priority: pinned || high ? "high" : "low",
     } as RequestInit)

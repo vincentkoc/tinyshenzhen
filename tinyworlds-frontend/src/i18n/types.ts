@@ -345,6 +345,14 @@ export interface Strings {
     /** what the page says of the links, under the lists */
     linksNote: string;
   };
+  tilePack: {
+    working: string;
+    ready: string;
+    partial: string;
+    limited: string;
+    paused: string;
+    start: string;
+  };
   loadError: {
     title: string;
     body: string;

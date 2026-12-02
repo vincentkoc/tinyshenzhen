@@ -29,11 +29,13 @@ import {
   loadPlaces,
   loadSights,
   loadSightTexts,
+  tileUrl,
 } from "@/map/data";
 import type { Sight, SightTexts } from "@/map/sights";
 import type { Locale } from "@/i18n/locale";
 import { createLife } from "@/map/life";
 import { MapEngine } from "@/map/engine";
+import { TilePack } from "@/map/tile-pack";
 import { formatHash, parseHash, writeHash } from "@/map/hash";
 import type { Manifest, Place } from "@/map/manifest";
 import { createSearchIndex, displayName } from "@/map/search";
@@ -50,6 +52,7 @@ import { SettingsPanel } from "./settings-panel";
 import { SightSign } from "./sight-sign";
 import { Splash } from "./splash";
 import { ToolColumn } from "./tool-column";
+import { TilePreloadBadge } from "./tile-preload-badge";
 
 declare global {
   interface Window {
@@ -58,6 +61,7 @@ declare global {
 }
 
 interface Session {
+  pack: TilePack | null;
   manifest: Manifest;
   engine: MapEngine;
 }
@@ -121,14 +125,14 @@ export function MapApp() {
       try {
         const manifest = await loadManifest(abort.signal);
         if (abort.signal.aborted) return;
+        const pack = process.env.NEXT_PUBLIC_PRELOAD_TILES === "1" ? new TilePack(manifest) : null;
         const live = new MapEngine({
+          fetchTile: pack?.read,
           canvas,
           marks,
           manifest,
-          tileUrl: (z, tx, ty) => {
-            const dir = manifest.restyle?.dir ?? "tiles";
-            return dataUrl(`${dir}/${z}/${tx}_${ty}.webp`, manifest.build);
-          },
+          tileUrl: (z, tx, ty) =>
+            tileUrl(manifest.restyle?.dir ?? "tiles", z, tx, ty, manifest.build),
           fileUrl: (path) => dataUrl(path, manifest.indexes),
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           start: parseHash(window.location.hash) ?? undefined,
@@ -137,7 +141,7 @@ export function MapApp() {
         });
         started = live;
         window.tinyworld = live; // a handle for the console: tinyworld.flyTo({ lon, lat })
-        setSession({ manifest, engine: live });
+        setSession({ manifest, engine: live, pack });
 
         // the map is usable without these; search arrives once the first tiles are in
         let placesAsked = false;
@@ -513,6 +517,7 @@ export function MapApp() {
               style={delay(220, 8)}
             />
           )}
+          {session.pack && <TilePreloadBadge pack={session.pack} />}
           <CreditStrip
             engine={engine}
             onAbout={() => setAboutOpen(true)}

@@ -133,14 +133,12 @@ export class Pyramid {
     return l ? { cols: l.cols, rows: l.rows } : null;
   }
 
-  /** Every existing tile of a level. */
-  all(z: number): { tx: number; ty: number }[] {
+  /** Every existing tile of a level, without allocating a list the size of the map. */
+  *all(z: number): Generator<{ tx: number; ty: number }> {
     const l = this.levels.get(z);
-    if (!l) return [];
-    const out: { tx: number; ty: number }[] = [];
+    if (!l) return;
     for (let ty = 0; ty < l.rows; ty++)
-      for (let tx = 0; tx < l.cols; tx++) if (bitAt(l.bits, tx + ty * l.cols)) out.push({ tx, ty });
-    return out;
+      for (let tx = 0; tx < l.cols; tx++) if (bitAt(l.bits, tx + ty * l.cols)) yield { tx, ty };
   }
 }
 

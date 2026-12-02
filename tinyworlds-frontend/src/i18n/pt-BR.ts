@@ -268,6 +268,14 @@ export const ptBR: Strings = {
     linksNote:
       "Os benfeitores adicionam seus próprios links em Suas cidades. São links dofollow: os buscadores os seguem.",
   },
+  tilePack: {
+    working: "Carregando blocos do mapa",
+    ready: "Blocos do mapa prontos",
+    partial: "Alguns blocos não carregaram",
+    limited: "Armazenamento de blocos cheio",
+    paused: "Economia de dados ativada",
+    start: "Pré-carregar blocos",
+  },
   loadError: {
     title: "O mapa não carregou",
     body: "Não deu para buscar as peças da cidade. Confira sua conexão e tente de novo.",

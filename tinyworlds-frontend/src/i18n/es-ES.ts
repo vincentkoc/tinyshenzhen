@@ -268,6 +268,14 @@ export const esES: Strings = {
     linksNote:
       "Los benefactores añaden sus propios enlaces en Tus ciudades. Son enlaces dofollow: los buscadores los siguen.",
   },
+  tilePack: {
+    working: "Precargando teselas",
+    ready: "Teselas listas",
+    partial: "Faltan algunas teselas",
+    limited: "No hay espacio para más teselas",
+    paused: "Ahorro de datos activado",
+    start: "Precargar teselas",
+  },
   loadError: {
     title: "El mapa no se ha cargado",
     body: "No se han podido descargar las piezas de la ciudad. Comprueba la conexión e inténtalo de nuevo.",
