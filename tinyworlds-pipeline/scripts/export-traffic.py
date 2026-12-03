@@ -175,7 +175,10 @@ def stitch(polylines: list[np.ndarray], join: float = 14.0) -> list[np.ndarray]:
     return routes
 
 
-def path_lonlat(pts: np.ndarray, eps: float = 16.0) -> list[float]:
+def path_lonlat(pts: np.ndarray, eps: float | None = None) -> list[float]:
+    if eps is None:
+        length = ground_len(pts)
+        eps = 8.0 if length < 1600 else 16.0
     simple = rdp(pts, eps)
     out = []
     for x, y in simple:
@@ -184,11 +187,68 @@ def path_lonlat(pts: np.ndarray, eps: float = 16.0) -> list[float]:
     return out
 
 
+# default Civic Center view at 1280×800, scale 0.85, centred on the geo origin
+CIVIC_HW = 1280 / 2 / 0.85
+CIVIC_HH = 800 / 2 / 0.85
+CIVIC_BOX = (-CIVIC_HW - 80, -CIVIC_HH - 80, CIVIC_HW + 80, CIVIC_HH + 80)
+
+
 def pick(routes: list[np.ndarray], min_len: float, cap: int) -> list[np.ndarray]:
     scored = [(ground_len(r), r) for r in routes]
     scored = [p for p in scored if p[0] >= min_len]
     scored.sort(key=lambda p: -p[0])
     return [r for _, r in scored[:cap]]
+
+
+def _in_box(pt: np.ndarray, box=CIVIC_BOX) -> bool:
+    return box[0] <= float(pt[0]) <= box[2] and box[1] <= float(pt[1]) <= box[3]
+
+
+def _edge_point(inside: np.ndarray, outside: np.ndarray, box=CIVIC_BOX) -> np.ndarray:
+    lo, hi = 0.0, 1.0
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        p = inside + mid * (outside - inside)
+        if _in_box(p, box):
+            lo = mid
+        else:
+            hi = mid
+    return inside + lo * (outside - inside)
+
+
+def clip_to_box(pts: np.ndarray, box=CIVIC_BOX) -> list[np.ndarray]:
+    """Pieces of a polyline that stay in the start view, cut at the box edge."""
+    if len(pts) < 2:
+        return []
+    pieces: list[np.ndarray] = []
+    cur: list[np.ndarray] = []
+    prev = pts[0]
+    prev_in = _in_box(prev, box)
+    if prev_in:
+        cur.append(prev)
+    for pt in pts[1:]:
+        now = _in_box(pt, box)
+        if prev_in and now:
+            cur.append(pt)
+        elif prev_in and not now:
+            cur.append(_edge_point(prev, pt, box))
+            if len(cur) >= 2:
+                pieces.append(np.vstack(cur))
+            cur = []
+        elif (not prev_in) and now:
+            cur = [_edge_point(pt, prev, box), pt]
+        prev, prev_in = pt, now
+    if len(cur) >= 2:
+        pieces.append(np.vstack(cur))
+    return pieces
+
+
+def civic_clips(routes: list[np.ndarray], min_len: float, cap: int) -> list[np.ndarray]:
+    """Short downtown pieces so movers spend their time in the start view."""
+    clips: list[np.ndarray] = []
+    for r in routes:
+        clips.extend(clip_to_box(r))
+    return pick(clips, min_len, cap)
 
 
 def birds() -> list[dict]:
@@ -233,18 +293,36 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
 
-    highways = stitch(load_lines(args.scene, {HIGHWAY}))
-    majors = stitch(load_lines(args.scene, {ROAD_MAJOR}))
-    streets = stitch(load_lines(args.scene, {ROAD}))
-    paths = stitch(load_lines(args.scene, {PATH}))
+    raw_highways = load_lines(args.scene, {HIGHWAY})
+    raw_majors = load_lines(args.scene, {ROAD_MAJOR})
+    raw_streets = load_lines(args.scene, {ROAD})
+    raw_paths = load_lines(args.scene, {PATH})
+    highways = stitch(raw_highways)
+    majors = stitch(raw_majors)
+    streets = stitch(raw_streets)
+    paths = stitch(raw_paths)
     print(
         f"stitched highway={len(highways)} major={len(majors)} road={len(streets)} path={len(paths)}",
         flush=True,
     )
 
-    car_routes = pick(highways, 900, 120) + pick(majors, 1400, 200)
-    bus_routes = pick(highways, 2500, 24) + pick(majors, 4000, 16)
-    bike_routes = pick(streets, 1200, 140) + pick(paths, 900, 60)
+    # Citywide long routes, plus unstitched downtown clips so the default
+    # Civic Center view has a dense grid of cars, buses and bikes in sight.
+    car_routes = (
+        civic_clips(raw_highways + raw_majors + raw_streets, 80, 100)
+        + pick(highways, 900, 120)
+        + pick(majors, 1400, 200)
+    )
+    bus_routes = (
+        civic_clips(raw_highways + raw_majors + raw_streets, 200, 20)
+        + pick(highways, 2500, 20)
+        + pick(majors, 3000, 16)
+    )
+    bike_routes = (
+        civic_clips(raw_streets + raw_paths, 60, 70)
+        + pick(streets, 1200, 140)
+        + pick(paths, 900, 60)
+    )
     print(
         f"kept car={len(car_routes)} bus={len(bus_routes)} bike={len(bike_routes)}",
         flush=True,

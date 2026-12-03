@@ -55,21 +55,21 @@ export const LIFE_MIN_SCALE = {
   bird: 0.5,
   car: 0.6,
   bus: 0.6,
-  bike: 0.9,
+  bike: 0.6,
 } as const;
 
 /** Hard cap on how many of each kind may be drawn in one frame. */
 export const LIFE_VIEW_CAPS = {
-  car: 52,
-  bus: 12,
-  bike: 28,
-  bird: 10,
+  car: 96,
+  bus: 24,
+  bike: 48,
+  bird: 12,
 } as const;
 
 /** Caps when Save-Data is on or the link is slow. */
 export const LIFE_VIEW_CAPS_THIN = {
-  car: 16,
-  bus: 3,
+  car: 20,
+  bus: 4,
   bike: 0,
   bird: 0,
 } as const;
@@ -88,9 +88,9 @@ export function lifeViewCap(kind: LifeCapKind, thin: boolean): number {
 /** How many movers to place on a traffic route, from its length in ground px. */
 export function trafficCount(kind: TrafficKind, length: number): number {
   if (!(length > 0)) return 0;
-  if (kind === "bus") return length >= 1800 ? (length >= 5000 ? 2 : 1) : 0;
-  if (kind === "bike") return Math.min(3, Math.max(1, Math.floor(length / 2600)));
-  return Math.min(4, Math.max(1, Math.floor(length / 2800)));
+  if (kind === "bus") return length >= 200 ? (length >= 2800 ? 2 : 1) : 0;
+  if (kind === "bike") return Math.min(4, Math.max(1, Math.floor(length / 1400)));
+  return Math.min(6, Math.max(1, Math.floor(length / 1400)));
 }
 
 /** Ground metres per second, and seconds out of sight between runs. */
@@ -329,6 +329,20 @@ const CAR_PAINT: Paint[] = [
   { body: "#f0c419", cabin: "#1f1f1f", trim: "#f6d85a" }, // taxi
 ];
 
+/** Vehicle body in map px. The drawn canvas is length + tall + 6. */
+export const VEHICLE_BODY = {
+  car: { length: 24, beam: 9, tall: 5 },
+  bus: { length: 40, beam: 11, tall: 7 },
+} as const;
+
+export function vehicleCanvasSize(kind: "car" | "bus"): number {
+  const body = VEHICLE_BODY[kind];
+  return body.length + body.tall + 6;
+}
+
+export const BIKE_CANVAS = 20;
+export const BIRD_CANVAS = 24;
+
 function vehicleSprites(
   length: number,
   beam: number,
@@ -361,34 +375,34 @@ function vehicleSprites(
 }
 
 function bikeSprites(): HTMLCanvasElement[] {
-  return headingSprites(12, (plot) => {
-    const frame: Shape = (along, across) => Math.abs(along) < 3.2 && Math.abs(across) < 1.1;
-    plot(0, SHADOW, (along, across) => Math.abs(along) < 3.6 && Math.abs(across) < 1.6);
+  return headingSprites(BIKE_CANVAS, (plot) => {
+    const frame: Shape = (along, across) => Math.abs(along) < 5.2 && Math.abs(across) < 1.8;
+    plot(0, SHADOW, (along, across) => Math.abs(along) < 5.8 && Math.abs(across) < 2.5);
     plot(
       1,
       "#2b2f36",
-      (along, across) => Math.abs(Math.abs(along) - 2.2) < 0.7 && Math.abs(across) < 1.0,
+      (along, across) => Math.abs(Math.abs(along) - 3.6) < 1.1 && Math.abs(across) < 1.6,
     );
-    plot(2, "#d4a017", frame);
-    plot(4, "#3a4658", (along, across) => Math.abs(along) < 1.2 && Math.abs(across) < 0.9);
+    plot(3, "#d4a017", frame);
+    plot(6, "#3a4658", (along, across) => Math.abs(along) < 2.0 && Math.abs(across) < 1.4);
   });
 }
 
 function birdSprites(): { body: HTMLCanvasElement[][]; shadow: HTMLCanvasElement[] } {
   const wing: Shape = (along, across) =>
-    Math.abs(across) < 5.5 && Math.abs(along) < 1.2 + (1 - Math.abs(across) / 5.5) * 0.6;
-  const body: Shape = (along, across) => Math.abs(along) < 2.4 && Math.abs(across) < 0.8;
+    Math.abs(across) < 8.2 && Math.abs(along) < 1.8 + (1 - Math.abs(across) / 8.2) * 0.9;
+  const body: Shape = (along, across) => Math.abs(along) < 3.6 && Math.abs(across) < 1.2;
   const frames = [0, 1].map((frame) =>
-    headingSprites(16, (plot) => {
+    headingSprites(BIRD_CANVAS, (plot) => {
       const spread = frame === 0 ? 1 : 0.55;
       const lifted: Shape = (along, across) => wing(along, across / spread);
       plot(0, "#3a3a3a", body);
       plot(1, "#5a5854", body);
-      plot(frame === 0 ? 1 : 3, "#4a4844", lifted);
-      plot(2, "#2e2c2a", (along, across) => along > 1.4 && along < 2.6 && Math.abs(across) < 0.4);
+      plot(frame === 0 ? 1 : 4, "#4a4844", lifted);
+      plot(3, "#2e2c2a", (along, across) => along > 2.1 && along < 3.9 && Math.abs(across) < 0.6);
     }),
   );
-  const shadow = headingSprites(16, (plot) => {
+  const shadow = headingSprites(BIRD_CANVAS, (plot) => {
     plot(0, SHADOW, (along, across) => body(along, across) || wing(along, across));
   });
   return { body: frames, shadow };
@@ -471,10 +485,22 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
   }
 
   const defaultSpeed: Record<TrafficKind, number> = { car: 13, bus: 10, bike: 5 };
-  const carSets = CAR_PAINT.map((paint) => vehicleSprites(12, 5.2, 3, paint));
+  const carBody = VEHICLE_BODY.car;
+  const busBody = VEHICLE_BODY.bus;
+  const carSets = CAR_PAINT.map((paint) =>
+    vehicleSprites(carBody.length, carBody.beam, carBody.tall, paint),
+  );
   const busSets = [
-    vehicleSprites(22, 6.2, 4, { body: "#2f8f8a", cabin: "#e8f2f2", trim: "#3aa8a2" }),
-    vehicleSprites(22, 6.2, 4, { body: "#d6b23a", cabin: "#2a2a2a", trim: "#e8c85c" }),
+    vehicleSprites(busBody.length, busBody.beam, busBody.tall, {
+      body: "#2f8f8a",
+      cabin: "#e8f2f2",
+      trim: "#3aa8a2",
+    }),
+    vehicleSprites(busBody.length, busBody.beam, busBody.tall, {
+      body: "#d6b23a",
+      cabin: "#2a2a2a",
+      trim: "#e8c85c",
+    }),
   ];
   const bikeSet = bikeSprites();
   const traffic: RoadMover[] = [];

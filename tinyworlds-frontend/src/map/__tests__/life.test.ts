@@ -3,10 +3,13 @@ import {
   flightDistance,
   headingOf,
   HEADINGS,
+  BIKE_CANVAS,
+  BIRD_CANVAS,
   lifeScaleOk,
   lifeViewCap,
   poseAt,
   trafficCount,
+  vehicleCanvasSize,
   type Pose,
   type Track,
 } from "../life";
@@ -103,8 +106,9 @@ describe("lifeScaleOk", () => {
     expect(lifeScaleOk("car", 0.59)).toBe(false);
     expect(lifeScaleOk("car", 0.6)).toBe(true);
     expect(lifeScaleOk("bus", 0.6)).toBe(true);
-    expect(lifeScaleOk("bike", 0.89)).toBe(false);
-    expect(lifeScaleOk("bike", 0.9)).toBe(true);
+    expect(lifeScaleOk("bike", 0.59)).toBe(false);
+    expect(lifeScaleOk("bike", 0.6)).toBe(true);
+    expect(lifeScaleOk("bike", 0.85)).toBe(true);
     expect(lifeScaleOk("bird", 0.5)).toBe(true);
   });
 });
@@ -122,9 +126,21 @@ describe("trafficCount", () => {
   it("places a few movers on a long road and none on an empty path", () => {
     expect(trafficCount("car", 0)).toBe(0);
     expect(trafficCount("car", 1000)).toBe(1);
-    expect(trafficCount("car", 7000)).toBe(2);
-    expect(trafficCount("bus", 1000)).toBe(0);
-    expect(trafficCount("bus", 2000)).toBe(1);
-    expect(trafficCount("bike", 6000)).toBe(2);
+    expect(trafficCount("car", 7000)).toBe(5);
+    expect(trafficCount("bus", 150)).toBe(0);
+    expect(trafficCount("bus", 400)).toBe(1);
+    expect(trafficCount("bus", 1000)).toBe(1);
+    expect(trafficCount("bus", 3000)).toBe(2);
+    expect(trafficCount("bike", 6000)).toBe(4);
+  });
+});
+
+describe("vehicle size", () => {
+  it("is clearly larger than a 10 px speck at the default start zoom", () => {
+    const startScale = 0.85;
+    expect(vehicleCanvasSize("car") * startScale).toBeGreaterThan(24);
+    expect(vehicleCanvasSize("bus")).toBeGreaterThan(vehicleCanvasSize("car"));
+    expect(BIKE_CANVAS * startScale).toBeGreaterThan(14);
+    expect(BIRD_CANVAS * startScale).toBeGreaterThan(16);
   });
 });
