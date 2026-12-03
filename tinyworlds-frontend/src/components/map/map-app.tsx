@@ -25,6 +25,7 @@ import {
   hasMapLife,
   loadHoods,
   loadLife,
+  loadLifeGround,
   loadManifest,
   loadPlaces,
   loadSights,
@@ -170,10 +171,13 @@ export function MapApp() {
             })
             .catch(() => {});
         }
-        loadLife(manifest.indexes, abort.signal)
-          .then((life) => {
+        Promise.all([
+          loadLife(manifest.indexes, abort.signal),
+          loadLifeGround(manifest.indexes, abort.signal).catch(() => null),
+        ])
+          .then(([life, ground]) => {
             if (abort.signal.aborted) return;
-            createLife(live, life);
+            createLife(live, life, ground);
             setHasLife(hasMapLife(life));
           })
           .catch(() => {});

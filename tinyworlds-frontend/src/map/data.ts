@@ -11,6 +11,7 @@ import { activeStrings } from "@/i18n";
 import { DEFAULT_LOCALE, type Locale } from "@/i18n/locale";
 import { WORLD } from "@/worlds";
 import type { BirdPath, Flight, LifeFile, TrafficKind, TrafficRoute } from "./life";
+import { parseLifeGround, type LifeGround } from "./life-ground";
 import { parseSights, parseSightTexts, type Sight, type SightTexts } from "./sights";
 import { parseQuiz, type QuizQuestion } from "./quiz";
 
@@ -175,6 +176,23 @@ export function parseLife(value: unknown): LifeFile {
 /** Routes for the life layer. Optional: an older data set simply has no ferries or flights. */
 export async function loadLife(build: string, signal?: AbortSignal): Promise<LifeFile> {
   return parseLife(await getJson(dataUrl("life.json", build), { signal }));
+}
+
+/** Road/building mask used to hide ground movers behind facades. Missing is fine. */
+export async function loadLifeGround(
+  build: string,
+  signal?: AbortSignal,
+): Promise<LifeGround | null> {
+  const res = await fetch(dataUrl("life-ground.bin.gz", build), { signal });
+  if (res.status === 404) return null;
+  if (!res.ok)
+    throw new Error(
+      activeStrings().errors.answered(dataUrl("life-ground.bin.gz", build), res.status),
+    );
+  const buf = await res.arrayBuffer();
+  const ds = new DecompressionStream("gzip");
+  const raw = await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+  return parseLifeGround(new Uint8Array(raw));
 }
 
 /** True when the world has something for the "Life on the map" setting to show. */

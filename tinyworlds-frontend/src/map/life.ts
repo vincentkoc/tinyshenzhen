@@ -1,4 +1,5 @@
 import type { MapEngine, ViewState } from "./engine";
+import { roadVisible, type LifeGround } from "./life-ground";
 
 /**
  * "Life on the map": things that move over the still tiles. Ferries work the routes in
@@ -6,8 +7,8 @@ import type { MapEngine, ViewState } from "./engine";
  * with their shadows on the ground, and when the view is zoomed in, light road traffic and
  * a few birds share the same layer.
  *
- * The tiles are a picture, not a depth buffer, so a car can pass across the face of a tower
- * where a road runs behind it. Traffic is kept light and is only drawn when zoomed in.
+ * Ground traffic is clipped against a compact road/building mask so a car is hidden when
+ * its road runs behind a facade. Traffic is kept light and is only drawn when zoomed in.
  */
 export interface Flight {
   kind: "helicopter" | "plane";
@@ -63,7 +64,7 @@ export const LIFE_VIEW_CAPS = {
   car: 96,
   bus: 24,
   bike: 48,
-  bird: 12,
+  bird: 16,
 } as const;
 
 /** Caps when Save-Data is on or the link is slow. */
@@ -318,6 +319,44 @@ function planeSprites(): { body: HTMLCanvasElement[]; shadow: HTMLCanvasElement[
   return { body, shadow };
 }
 
+/** A light tour helicopter: a short cabin, skids, a tail boom and a two-frame rotor. */
+function helicopterSprites(): { body: HTMLCanvasElement[][]; shadow: HTMLCanvasElement[] } {
+  const size = 42;
+  const cabin: Shape = (along, across) =>
+    along > -6 && along < 8 && Math.abs(across) < 4.2 * Math.min(1, (8 - along) / 5 + 0.45);
+  const boom: Shape = (along, across) => along > -16 && along < -5 && Math.abs(across) < 1.1;
+  const fin: Shape = (along, across) => along > -16 && along < -11 && Math.abs(across) < 3.2;
+  const skid: Shape = (along, across) =>
+    along > -5 && along < 7 && Math.abs(Math.abs(across) - 3.6) < 0.7;
+  const rotor =
+    (spread: number): Shape =>
+    (along, across) =>
+      Math.abs(along - 1) < 1.1 && Math.abs(across) < 16 * spread;
+  const frames = [0, 1].map((frame) =>
+    headingSprites(size, (plot) => {
+      plot(0, "#1c2233", skid);
+      plot(2, "#273a5c", boom);
+      plot(3, "#35507f", cabin);
+      plot(4, "#35507f", cabin);
+      plot(4, "#2a3c62", fin);
+      plot(5, "#bfe3f2", (along, across) => along > 2 && along < 7.5 && Math.abs(across) < 2.4);
+      plot(
+        8,
+        frame === 0 ? "rgba(30, 34, 46, 0.85)" : "rgba(30, 34, 46, 0.4)",
+        rotor(frame === 0 ? 1 : 0.45),
+      );
+    }),
+  );
+  const shadow = headingSprites(size, (plot) => {
+    plot(
+      0,
+      SHADOW,
+      (along, across) => cabin(along, across) || boom(along, across) || rotor(1)(along, across),
+    );
+  });
+  return { body: frames, shadow };
+}
+
 type Paint = { body: string; cabin: string; trim: string };
 
 const CAR_PAINT: Paint[] = [
@@ -349,61 +388,90 @@ function vehicleSprites(
   tall: number,
   paint: Paint,
 ): HTMLCanvasElement[] {
+  const halfL = length / 2;
+  const halfB = beam / 2;
+  const nose = (along: number) =>
+    Math.min(1, (halfL - along) / (length * 0.16) + 0.7, (along + halfL) / (length * 0.1) + 0.82);
+  const body: Shape = (along, across) =>
+    along > -halfL && along < halfL && Math.abs(across) < halfB * nose(along);
+  const wheel: Shape = (along, across) =>
+    Math.abs(Math.abs(along) - length * 0.28) < length * 0.08 &&
+    Math.abs(across) > halfB * 0.55 &&
+    Math.abs(across) < halfB * 1.05;
+  const cabin: Shape = (along, across) =>
+    along > -length * 0.06 && along < length * 0.3 && Math.abs(across) < halfB * 0.62 * nose(along);
+  const glass: Shape = (along, across) =>
+    along > length * 0.14 && along < length * 0.3 && Math.abs(across) < halfB * 0.5 * nose(along);
+  const rearGlass: Shape = (along, across) =>
+    along > -length * 0.04 && along < length * 0.04 && Math.abs(across) < halfB * 0.5;
+  const headlamp: Shape = (along, across) =>
+    along > halfL - length * 0.08 &&
+    along < halfL &&
+    Math.abs(Math.abs(across) - halfB * 0.55) < beam * 0.12;
+  const tail: Shape = (along, across) =>
+    along < -halfL + length * 0.07 &&
+    along > -halfL &&
+    Math.abs(Math.abs(across) - halfB * 0.55) < beam * 0.12;
   return headingSprites(length + tall + 6, (plot) => {
-    const body: Shape = (along, across) =>
-      Math.abs(along) < length / 2 &&
-      Math.abs(across) <
-        (beam / 2) * Math.min(1, (length / 2 - Math.abs(along)) / (length * 0.12) + 0.75);
     plot(
       0,
       SHADOW,
-      (along, across) => Math.abs(along) < length / 2 + 0.8 && Math.abs(across) < beam / 2 + 0.8,
+      (along, across) => Math.abs(along) < halfL + 0.9 && Math.abs(across) < halfB + 1.1,
     );
+    plot(1, "#1a1c20", wheel);
     for (let lift = 1; lift < tall; lift++) plot(lift, paint.body, body);
+    plot(2, "#1a1c20", wheel);
     plot(
       tall,
       paint.trim,
-      (along, across) => Math.abs(along) < length / 2 - 0.4 && Math.abs(across) < beam / 2 - 0.4,
+      (along, across) => body(along, across) && Math.abs(across) < halfB * 0.92,
     );
-    plot(
-      tall + 1,
-      paint.cabin,
-      (along, across) =>
-        along > -length * 0.08 && along < length * 0.28 && Math.abs(across) < beam * 0.32,
-    );
+    plot(tall, paint.cabin, cabin);
+    plot(tall + 1, "#6f889c", glass);
+    plot(tall, "#5a7386", rearGlass);
+    plot(Math.max(2, tall - 1), "#f2e6b8", headlamp);
+    plot(Math.max(2, tall - 1), "#c4453a", tail);
   });
 }
 
 function bikeSprites(): HTMLCanvasElement[] {
   return headingSprites(BIKE_CANVAS, (plot) => {
-    const frame: Shape = (along, across) => Math.abs(along) < 5.2 && Math.abs(across) < 1.8;
-    plot(0, SHADOW, (along, across) => Math.abs(along) < 5.8 && Math.abs(across) < 2.5);
-    plot(
-      1,
-      "#2b2f36",
-      (along, across) => Math.abs(Math.abs(along) - 3.6) < 1.1 && Math.abs(across) < 1.6,
-    );
+    const wheel: Shape = (along, across) =>
+      Math.abs(Math.abs(along) - 3.8) < 1.3 && Math.abs(across) < 1.4;
+    const frame: Shape = (along, across) => Math.abs(along) < 4.2 && Math.abs(across) < 0.8;
+    const rider: Shape = (along, across) => Math.abs(along + 0.2) < 1.6 && Math.abs(across) < 1.1;
+    plot(0, SHADOW, (along, across) => Math.abs(along) < 5.8 && Math.abs(across) < 2.4);
+    plot(1, "#1e2024", wheel);
+    plot(2, "#3a3e46", wheel);
     plot(3, "#d4a017", frame);
-    plot(6, "#3a4658", (along, across) => Math.abs(along) < 2.0 && Math.abs(across) < 1.4);
+    plot(5, "#3a4658", rider);
+    plot(7, "#2a3038", (along, across) => Math.abs(along - 0.2) < 0.8 && Math.abs(across) < 0.8);
   });
 }
 
 function birdSprites(): { body: HTMLCanvasElement[][]; shadow: HTMLCanvasElement[] } {
   const wing: Shape = (along, across) =>
-    Math.abs(across) < 8.2 && Math.abs(along) < 1.8 + (1 - Math.abs(across) / 8.2) * 0.9;
-  const body: Shape = (along, across) => Math.abs(along) < 3.6 && Math.abs(across) < 1.2;
+    Math.abs(across) < 9.2 && Math.abs(along) < 1.5 + (1 - Math.abs(across) / 9.2) * 1.4;
+  const body: Shape = (along, across) =>
+    along > -3.4 && along < 4.0 && Math.abs(across) < 1.15 * Math.min(1, (4 - along) / 2.2 + 0.4);
+  const tail: Shape = (along, across) => along > -4.6 && along < -2.6 && Math.abs(across) < 1.6;
   const frames = [0, 1].map((frame) =>
     headingSprites(BIRD_CANVAS, (plot) => {
-      const spread = frame === 0 ? 1 : 0.55;
+      const spread = frame === 0 ? 1 : 0.52;
       const lifted: Shape = (along, across) => wing(along, across / spread);
-      plot(0, "#3a3a3a", body);
-      plot(1, "#5a5854", body);
-      plot(frame === 0 ? 1 : 4, "#4a4844", lifted);
-      plot(3, "#2e2c2a", (along, across) => along > 2.1 && along < 3.9 && Math.abs(across) < 0.6);
+      plot(0, "#3a342c", body);
+      plot(1, "#6a5c4a", body);
+      plot(1, "#5a4e40", tail);
+      plot(frame === 0 ? 1 : 4, "#8a7a64", lifted);
+      plot(3, "#2a2420", (along, across) => along > 2.4 && along < 4.0 && Math.abs(across) < 0.55);
     }),
   );
   const shadow = headingSprites(BIRD_CANVAS, (plot) => {
-    plot(0, SHADOW, (along, across) => body(along, across) || wing(along, across));
+    plot(
+      0,
+      SHADOW,
+      (along, across) => body(along, across) || wing(along, across) || tail(along, across),
+    );
   });
   return { body: frames, shadow };
 }
@@ -436,7 +504,11 @@ interface Ferry {
 /**
  * Start the life layer. Returns a function that removes it.
  */
-export function createLife(engine: MapEngine, file: LifeFile): () => void {
+export function createLife(
+  engine: MapEngine,
+  file: LifeFile,
+  ground?: LifeGround | null,
+): () => void {
   const big = boatSprites(30, 11, 4, FERRY);
   const orange = boatSprites(38, 13, 5, STATEN_ISLAND);
   const small = boatSprites(18, 7, 3, WATER_TAXI);
@@ -475,6 +547,7 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
     });
   });
   const plane = flights.some((f) => f.kind === "plane") ? planeSprites() : null;
+  const chopper = flights.some((f) => f.kind === "helicopter") ? helicopterSprites() : null;
 
   interface RoadMover {
     kind: TrafficKind;
@@ -582,6 +655,7 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
         pose.y > view.bottom + 16
       )
         continue;
+      if (!roadVisible(ground, pose.x, pose.y)) continue;
       const sign = back ? -1 : 1;
       const sprite = mover.sprites[headingOf(pose.dx * sign, pose.dy * sign)];
       drawn[mover.kind]++;
@@ -718,24 +792,14 @@ export function createLife(engine: MapEngine, file: LifeFile): () => void {
           continue;
         }
 
-        ctx.fillStyle = SHADOW;
-        ctx.fillRect(sx - 3, y - 1, 9, 3);
-        ctx.fillRect(sx - 1, y - 2, 5, 5);
-        const right = pose.dx >= 0 ? 1 : -1;
-        // tail boom (trailing, joined to the body), body, canopy, skids
-        ctx.fillStyle = "#273a5c";
-        ctx.fillRect(right > 0 ? x - 11 : x + 5, top, 7, 1);
-        ctx.fillStyle = "#35507f";
-        ctx.fillRect(x - 4, top - 2, 9, 5);
-        ctx.fillStyle = "#bfe3f2";
-        ctx.fillRect(x + (right > 0 ? 2 : -4), top - 1, 3, 2);
-        ctx.fillStyle = "#1c2233";
-        ctx.fillRect(x - 4, top + 4, 9, 1);
-        // the rotor: two frames, a blur of blades
-        ctx.fillStyle =
-          Math.floor(t * 14) % 2 === 0 ? "rgba(30, 34, 46, 0.85)" : "rgba(30, 34, 46, 0.4)";
-        if (Math.floor(t * 14) % 2 === 0) ctx.fillRect(x - 8, top - 4, 17, 1);
-        else ctx.fillRect(x - 4, top - 4, 9, 1);
+        if (chopper) {
+          const heading = headingOf(pose.dx, pose.dy);
+          const frame = Math.floor(t * 14) % 2;
+          const sprite = chopper.body[frame][heading];
+          const half = sprite.width / 2;
+          ctx.drawImage(chopper.shadow[heading], Math.round(sx - half), Math.round(y - half));
+          ctx.drawImage(sprite, Math.round(x - half), Math.round(top - half));
+        }
       }
     }
   };
