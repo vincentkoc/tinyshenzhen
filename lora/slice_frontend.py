@@ -1081,6 +1081,24 @@ def _atomic_save_webp(im: Image.Image, path: Path, *, lossless: bool) -> None:
     tmp.replace(path)
 
 
+def _read_rgb_tile(path: Path) -> np.ndarray | None:
+    if not path.exists():
+        return None
+    with Image.open(path) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def _read_z0_tile(root: Path | None, tx: int, ty: int) -> np.ndarray | None:
+    if root is None:
+        return None
+    return _read_rgb_tile(root / "0" / f"{tx}_{ty}.webp")
+
+
+def _read_tile_copy(path: Path) -> np.ndarray | None:
+    tile = _read_rgb_tile(path)
+    return tile.copy() if tile is not None else None
+
+
 def polish_z0_tiles(
     dest: Path,
     grid: dict,
@@ -1138,15 +1156,6 @@ def polish_z0_tiles(
     dest0.mkdir(parents=True, exist_ok=True)
     prog = open(progress_path, "a")
 
-    def load_proc(tx: int, ty: int) -> np.ndarray | None:
-        if proc_dest is None:
-            return None
-        p = proc_dest / "0" / f"{tx}_{ty}.webp"
-        if not p.exists():
-            return None
-        with Image.open(p) as im:
-            return np.asarray(im.convert("RGB"))
-
     try:
         for n, (tx, ty) in enumerate(sorted(to_visit, key=lambda t: (t[1], t[0])), 1):
             if (tx, ty) in done:
@@ -1159,7 +1168,7 @@ def polish_z0_tiles(
             if existed:
                 with Image.open(path) as im:
                     rest = np.asarray(im.convert("RGB"))
-            proc = load_proc(tx, ty)
+            proc = _read_z0_tile(proc_dest, tx, ty)
             mask = water_mask_roi(districts, left, top) if districts else np.zeros((TILE, TILE), dtype=np.uint8)
             # If we have no restyle tile, start from viewer fog so non-water
             # stays page-coloured after a water fill.
@@ -1552,12 +1561,7 @@ def restore_land_tiles(
             else:
                 rest = np.zeros((TILE, TILE, 3), dtype=np.uint8)
                 rest[:] = VIEW_FOG
-            proc = None
-            if proc_dest is not None:
-                pp = proc_dest / "0" / f"{tx}_{ty}.webp"
-                if pp.exists():
-                    with Image.open(pp) as im:
-                        proc = np.asarray(im.convert("RGB"))
+            proc = _read_z0_tile(proc_dest, tx, ty)
             if proc is None:
                 prog.write(f"{tx},{ty}\n")
                 skipped += 1
@@ -2067,15 +2071,6 @@ def reslice_clean_tiles(
     written = skipped = water_px = land_px = 0
     prog = open(progress_path, "a")
 
-    def load_proc(tx: int, ty: int) -> np.ndarray | None:
-        if proc_dest is None:
-            return None
-        p = proc_dest / "0" / f"{tx}_{ty}.webp"
-        if not p.exists():
-            return None
-        with Image.open(p) as im:
-            return np.asarray(im.convert("RGB"))
-
     try:
         cells = sorted(to_visit, key=lambda t: (t[1], t[0]))
         for n, (tx, ty) in enumerate(cells, 1):
@@ -2083,7 +2078,7 @@ def reslice_clean_tiles(
                 continue
             left, top = ox + tx * TILE, oy + ty * TILE
             rest = reslice_z0_from_source(districts, grid, tx, ty, pad_rgb=pad_rgb)
-            proc = load_proc(tx, ty)
+            proc = _read_z0_tile(proc_dest, tx, ty)
             mask = water_mask_roi(districts, left, top) if districts else None
             if rest is None and proc is None:
                 path = clean_dest / "0" / f"{tx}_{ty}.webp"
@@ -2881,23 +2876,13 @@ def polish_water(
             p = snap0 / f"{tx}_{ty}.webp"
             if not p.exists():
                 p = dest0 / f"{tx}_{ty}.webp"
-        if not p.exists():
-            return None
-        with Image.open(p) as im:
-            return np.asarray(im.convert("RGB"))
+        return _read_rgb_tile(p)
 
     def mask_at(tx: int, ty: int) -> np.ndarray:
         if not water:
             return np.zeros((TILE, TILE), dtype=bool)
         m = water_mask_roi(districts, ox + tx * TILE, oy + ty * TILE)
         return m > 127
-
-    def clean_at(tx: int, ty: int) -> np.ndarray | None:
-        cp = clean_dest / "0" / f"{tx}_{ty}.webp"
-        if not cp.exists():
-            return None
-        with Image.open(cp) as im:
-            return np.asarray(im.convert("RGB"))
 
     def composed(tx: int, ty: int, water: np.ndarray) -> np.ndarray | None:
         """The pixels this pass starts from (stats and apply must agree).
@@ -2913,7 +2898,7 @@ def polish_water(
         in_forest = (tx, ty) in fzone
         if not (in_forest or water.any()):
             return arr
-        carr = clean_at(tx, ty)
+        carr = _read_z0_tile(clean_dest, tx, ty)
         if carr is None:
             return arr
         if arr is None:
@@ -3247,10 +3232,7 @@ def polish_fogline(
         p = snap0 / f"{tx}_{ty}.webp"
         if not p.exists():
             p = dest0 / f"{tx}_{ty}.webp"
-        if not p.exists():
-            return None
-        with Image.open(p) as im:
-            return np.asarray(im.convert("RGB"))
+        return _read_rgb_tile(p)
 
     zone = set()
     for ty in range(rows):
@@ -3862,11 +3844,6 @@ def seams_stamp(
     )
 
 
-def _seams_load(path: Path) -> np.ndarray:
-    with Image.open(path) as im:
-        return np.asarray(im.convert("RGB")).copy()
-
-
 def polish_seams(
     dest: Path,
     grid: dict,
@@ -3905,10 +3882,10 @@ def polish_seams(
         if key in work:
             return work[key]
         path = snap0 / f"{tx}_{ty}.webp"
-        if not path.exists():
-            return None
-        work[key] = _seams_load(path)
-        return work[key]
+        tile = _read_tile_copy(path)
+        if tile is not None:
+            work[key] = tile
+        return tile
 
     work: dict[tuple[int, int], np.ndarray] = {}
     edge_rows = 0
@@ -4001,7 +3978,7 @@ def polish_seams(
     changed = 0
     for (tx, ty), out in sorted(work.items()):
         path = dest0 / f"{tx}_{ty}.webp"
-        cur = _seams_load(path) if path.exists() else None
+        cur = _read_tile_copy(path)
         if cur is not None and int(np.abs(cur.astype(np.int16) - out.astype(np.int16)).max()) <= 1:
             continue
         _atomic_save_webp(Image.fromarray(out, "RGB"), path, lossless=lossless_z0)
@@ -4058,19 +4035,12 @@ def tone_candidate_lines(grid: dict, districts: list[dict] | None) -> tuple[np.n
 _TONE: dict = {}
 
 
-def _tone_load(path: Path) -> np.ndarray | None:
-    if not path.exists():
-        return None
-    with Image.open(path) as im:
-        return np.asarray(im.convert("RGB")).copy()
-
-
 def _tone_cells(key: tuple[int, int]):
     import tone as TN
 
     tx, ty = key
-    rest = _tone_load(_TONE["src0"] / f"{tx}_{ty}.webp")
-    orig = _tone_load(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
+    rest = _read_tile_copy(_TONE["src0"] / f"{tx}_{ty}.webp")
+    orig = _read_tile_copy(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
     r = TN.cell_stats(rest) if rest is not None else None
     o = TN.cell_stats(orig) if orig is not None else None
     return tx, ty, r, o
@@ -4089,8 +4059,8 @@ def _tone_measure(key: tuple[int, int]):
     import tone as TN
 
     tx, ty = key
-    rest = _tone_load(_TONE["src0"] / f"{tx}_{ty}.webp")
-    orig = _tone_load(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
+    rest = _read_tile_copy(_TONE["src0"] / f"{tx}_{ty}.webp")
+    orig = _read_tile_copy(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
     if rest is None or orig is None:
         return tx, ty, None
     alpha, wash = _tone_tile_fields(tx, ty)
@@ -4105,10 +4075,10 @@ def _tone_apply(key: tuple[int, int]):
     import tone as TN
 
     tx, ty = key
-    rest = _tone_load(_TONE["src0"] / f"{tx}_{ty}.webp")
+    rest = _read_tile_copy(_TONE["src0"] / f"{tx}_{ty}.webp")
     if rest is None:
         return tx, ty, False
-    orig = _tone_load(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
+    orig = _read_tile_copy(_TONE["orig0"] / f"{tx}_{ty}.webp") if _TONE["orig0"] else None
     alpha, wash = _tone_tile_fields(tx, ty)
     gx, gy = (tx - _TONE["bx"]) * TILE, (ty - _TONE["by"]) * TILE
     cc = TN.TONE_CELL * 2
@@ -4121,7 +4091,7 @@ def _tone_apply(key: tuple[int, int]):
                        wash if orig is not None else np.zeros_like(wash), fog_lab=fog_lab)
     out_dir: Path = _TONE["out_dir"]
     path = out_dir / f"{tx}_{ty}.webp"
-    cur = _tone_load(path)
+    cur = _read_tile_copy(path)
     if cur is not None and int(np.abs(cur.astype(np.int16) - out.astype(np.int16)).max()) <= 1:
         return tx, ty, False
     _atomic_save_webp(Image.fromarray(out, "RGB"), path, lossless=_TONE["lossless"])
@@ -4410,13 +4380,6 @@ def polish_tone(
 _GAPS: dict = {}
 
 
-def _gaps_load(path: Path) -> np.ndarray | None:
-    if not path.exists():
-        return None
-    with Image.open(path) as im:
-        return np.asarray(im.convert("RGB")).copy()
-
-
 def _gaps_read_crop(z0: Path | list[Path], box: tuple[int, int, int, int], fill=VIEW_FOG) -> np.ndarray:
     """Grid-pixel box (x0, y0, x1, y1) from z0 tiles; the first dir that has a tile wins."""
     dirs = z0 if isinstance(z0, list) else [z0]
@@ -4427,7 +4390,7 @@ def _gaps_read_crop(z0: Path | list[Path], box: tuple[int, int, int, int], fill=
         for tx in range(max(0, x0 // TILE), (x1 - 1) // TILE + 1):
             arr = None
             for d in dirs:
-                arr = _gaps_load(d / f"{tx}_{ty}.webp")
+                arr = _read_tile_copy(d / f"{tx}_{ty}.webp")
                 if arr is not None:
                     break
             if arr is None:
@@ -4508,7 +4471,7 @@ def _gaps_district_proc(d: dict, lx: int, ly: int, w: int, h: int) -> np.ndarray
 def _gaps_src_tile(name: str) -> np.ndarray | None:
     """A source z0 tile: the backed-up original when there is one, so a re-run starts over."""
     for d in _GAPS["src"]:
-        arr = _gaps_load(d / name)
+        arr = _read_tile_copy(d / name)
         if arr is not None:
             return arr
     return None
@@ -4519,7 +4482,7 @@ def _gaps_cells(key: tuple[int, int]):
 
     tx, ty = key
     cur = _gaps_src_tile(f"{tx}_{ty}.webp")
-    orig = _gaps_load(_GAPS["orig0"] / f"{tx}_{ty}.webp")
+    orig = _read_tile_copy(_GAPS["orig0"] / f"{tx}_{ty}.webp")
     if cur is None or orig is None:
         return tx, ty, None
     lab, det = GP.cell_detail(cur)
@@ -4772,8 +4735,8 @@ def _redraw_style(dest: Path, proc0: Path, present: set[tuple[int, int]], cache:
     keys = sorted(present)
     src, dst = [], []
     for tx, ty in keys[:: max(1, len(keys) // 300)]:
-        cur = _gaps_load(dest / "0" / f"{tx}_{ty}.webp")
-        orig = _gaps_load(proc0 / f"{tx}_{ty}.webp")
+        cur = _read_tile_copy(dest / "0" / f"{tx}_{ty}.webp")
+        orig = _read_tile_copy(proc0 / f"{tx}_{ty}.webp")
         if cur is None or orig is None:
             continue
         st = GP.cell_structure(cur, orig)
@@ -4868,12 +4831,12 @@ def _write_changed_tiles(tiles: dict, dest: Path, out0: Path, backup: Path | Non
         for p in sorted((backup / "0").glob("*.webp")):
             tx, ty = (int(v) for v in p.stem.split("_"))
             if (tx, ty) not in tiles:
-                tiles[(tx, ty)] = _gaps_load(p).astype(np.float32)
+                tiles[(tx, ty)] = _read_tile_copy(p).astype(np.float32)
     changed: set[tuple[int, int]] = set()
     for (tx, ty), arr in sorted(tiles.items()):
         out = np.clip(np.rint(arr), 0, 255).astype(np.uint8)
         src = dest / "0" / f"{tx}_{ty}.webp"
-        cur = _gaps_load(src)
+        cur = _read_tile_copy(src)
         if cur is not None and int(np.abs(cur.astype(np.int16) - out.astype(np.int16)).max()) <= 1:
             continue
         if backup is not None and not (backup / "0" / src.name).exists():
@@ -4965,7 +4928,7 @@ def _edges_tile(key: tuple[int, int]):
 
     tx, ty = key
     cur = _gaps_src_tile(f"{tx}_{ty}.webp")
-    orig = _gaps_load(_GAPS["orig0"] / f"{tx}_{ty}.webp")
+    orig = _read_tile_copy(_GAPS["orig0"] / f"{tx}_{ty}.webp")
     if cur is None or orig is None:
         return tx, ty, None
     F = E.cell_fields(cur, orig)
@@ -5131,7 +5094,7 @@ def _edges_compose_tile(item):
         touched = True
     out = np.clip(np.rint(t), 0, 255).astype(np.uint8)
     dest0, backup0 = _EDGES["dest0"], _EDGES["backup0"]
-    cur = _gaps_load(dest0 / name)
+    cur = _read_tile_copy(dest0 / name)
     if cur is not None and int(np.abs(cur.astype(np.int16) - out.astype(np.int16)).max()) <= 1:
         return tx, ty, touched and int(np.abs(src.astype(np.int16) - out.astype(np.int16)).max()) > 1
     if backup0 is not None and not (backup0 / name).exists():
