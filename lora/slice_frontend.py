@@ -281,10 +281,6 @@ VIEW_FOG = (0xE9, 0xE6, 0xDF)
 VIEW_FOG_TOL = 2
 
 
-def _lum(arr: np.ndarray) -> np.ndarray:
-    return arr.astype(np.float32).mean(axis=2)
-
-
 def empty_mask(arr: np.ndarray, pad_rgb: tuple[int, int, int]) -> np.ndarray:
     """True where a restyle pixel is fog, pad, or unpainted — not city."""
     rgb = arr[:, :, :3] if arr.ndim == 3 and arr.shape[2] == 4 else arr

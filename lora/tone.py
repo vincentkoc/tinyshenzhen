@@ -328,14 +328,6 @@ TONE_STEP_GATE = 0.5  # below this gate a step is not corrected at all
 TONE_MERGE = 4  # px: candidate lines closer than this collapse
 
 
-def merge_lines(lines: list[int] | np.ndarray, merge: int = TONE_MERGE) -> np.ndarray:
-    out: list[int] = []
-    for x in sorted(int(v) for v in lines):
-        if not out or x - out[-1] >= merge:
-            out.append(x)
-    return np.array(out, np.int64)
-
-
 def band_bounds(lines: np.ndarray, k: int, band: int = TONE_BAND, gap: int = TONE_GAP) -> tuple[int, int] | None:
     """Usable band width on each side of lines[k] (same width both sides), or None."""
     left = lines[k] - lines[k - 1] if k > 0 else band * 4
